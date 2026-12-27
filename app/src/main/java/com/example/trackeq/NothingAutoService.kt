@@ -45,13 +45,14 @@ class NothingAutoService : AccessibilityService() {
         val w = resources.displayMetrics.widthPixels.toFloat()
         val hPx = resources.displayMetrics.heightPixels.toFloat()
 
-        // Точный центр чёрной точки по твоему свежему скриншоту (46.5% высоты)
+        // Точный центр чёрной точки на этом экране (51.2% высоты)
         val cx = w * 0.500f
-        val cy = hPx * 0.465f
-        // Расстояние между точками делений (от 0 до +6 = 6 шагов)
-        val step = w * 0.045f
+        val cy = hPx * 0.512f
 
-        // 3 коротких тапа прямо в нужные точки на осях (без свайпов!)
+        // Точный шаг одного деления
+        val step = w * 0.039f
+
+        // 3 коротких тапа прямо в нужные точки на осях
         val taps = listOf(
             tapAt(cx, cy, -90.0, preset.mid.coerceIn(-4, 6), step),
             tapAt(cx, cy, 150.0, preset.bass.coerceIn(-4, 6), step),
@@ -60,14 +61,22 @@ class NothingAutoService : AccessibilityService() {
         runChain(taps, 0)
     }
 
-    private fun tapAt(cx: Float, cy: Float, deg: Double, value: Int, step: Float): GestureDescription {
+    private fun tapAt(
+        cx: Float,
+        cy: Float,
+        deg: Double,
+        value: Int,
+        step: Float
+    ): GestureDescription {
         val rad = Math.toRadians(deg)
         val x = cx + (cos(rad) * step * value).toFloat()
         val y = cy + (sin(rad) * step * value).toFloat()
+
         val path = Path().apply {
             moveTo(x, y)
             lineTo(x + 1f, y + 1f)
         }
+
         return GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
             .build()
@@ -77,11 +86,15 @@ class NothingAutoService : AccessibilityService() {
         if (i >= list.size) {
             h.postDelayed({
                 packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    addFlags(
+                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+                    )
                 }?.let { startActivity(it) }
             }, 150)
             return
         }
+
         dispatchGesture(list[i], object : GestureResultCallback() {
             override fun onCompleted(g: GestureDescription?) {
                 h.postDelayed({ runChain(list, i + 1) }, 70)
@@ -90,5 +103,9 @@ class NothingAutoService : AccessibilityService() {
     }
 
     override fun onInterrupt() {}
-    override fun onDestroy() { instance = null; super.onDestroy() }
+
+    override fun onDestroy() {
+        instance = null
+        super.onDestroy()
+    }
 }
