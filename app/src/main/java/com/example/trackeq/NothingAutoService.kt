@@ -4,12 +4,11 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Path
-import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityNodeInfo
-import kotlin.math.*
+import kotlin.math.cos
+import kotlin.math.sin
 
 class NothingAutoService : AccessibilityService() {
 
@@ -24,7 +23,7 @@ class NothingAutoService : AccessibilityService() {
                 val p = pendingPreset ?: return@postDelayed
                 pendingPreset = null
                 instance?.detectAndApply(p)
-            }, 650)
+            }, 600)
         }
     }
 
@@ -38,51 +37,40 @@ class NothingAutoService : AccessibilityService() {
         if (event?.packageName?.toString() == "com.nothing.smartcenter") {
             pendingPreset = null
             h.removeCallbacksAndMessages(null)
-            h.postDelayed({ detectAndApply(p) }, 400)
+            h.postDelayed({ detectAndApply(p) }, 450)
         }
     }
 
     fun detectAndApply(preset: NothingPreset) {
-        val root = rootInActiveWindow
-        val win = Rect()
-        root?.getBoundsInScreen(win)
-        if (win.width() <= 0 || win.height() <= 0) {
-            win.set(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
-        }
-        val circle = findCircle(root)
-        val cx = circle?.exactCenterX() ?: (win.left + win.width() * 0.500f)
-        val cy = circle?.exactCenterY() ?: (win.top + win.height() * 0.495f)
-        val step = if (circle != null && circle.width() > 150) (circle.width() * 0.31f) / 6f
-                   else min(win.width(), win.height()) * 0.043f
+        val w = resources.displayMetrics.widthPixels.toFloat()
+        val hPx = resources.displayMetrics.heightPixels.toFloat()
 
-        val list = listOf(
-            swipe(cx, cy, -90.0, 6f, 0f, step, 170),
-            swipe(cx, cy, 150.0, 6f, 0f, step, 170),
-            swipe(cx, cy, 30.0, 6f, 0f, step, 170),
-            swipe(cx, cy, -90.0, 0f, preset.mid.coerceIn(-4, 6).toFloat(), step, 180),
-            swipe(cx, cy, 150.0, 0f, preset.bass.coerceIn(-4, 6).toFloat(), step, 180),
-            swipe(cx, cy, 30.0, 0f, preset.treble.coerceIn(-4, 6).toFloat(), step, 180)
+        // Точный центр чёрной точки по твоему свежему скриншоту (46.5% высоты)
+        val cx = w * 0.500f
+        val cy = hPx * 0.465f
+        // Расстояние между точками делений (от 0 до +6 = 6 шагов)
+        val step = w * 0.045f
+
+        // 3 коротких тапа прямо в нужные точки на осях (без свайпов!)
+        val taps = listOf(
+            tapAt(cx, cy, -90.0, preset.mid.coerceIn(-4, 6), step),
+            tapAt(cx, cy, 150.0, preset.bass.coerceIn(-4, 6), step),
+            tapAt(cx, cy, 30.0, preset.treble.coerceIn(-4, 6), step)
         )
-        runChain(list, 0)
+        runChain(taps, 0)
     }
 
-    private fun findCircle(n: AccessibilityNodeInfo?): Rect? {
-        if (n == null) return null
-        val r = Rect()
-        n.getBoundsInScreen(r)
-        val sw = resources.displayMetrics.widthPixels
-        if (r.width() in (sw * 0.30).toInt()..(sw * 0.85).toInt() && abs(r.width() - r.height()) < 45) return r
-        for (i in 0 until n.childCount) findCircle(n.getChild(i))?.let { return it }
-        return null
-    }
-
-    private fun swipe(cx: Float, cy: Float, deg: Double, from: Float, to: Float, step: Float, ms: Long): GestureDescription {
+    private fun tapAt(cx: Float, cy: Float, deg: Double, value: Int, step: Float): GestureDescription {
         val rad = Math.toRadians(deg)
-        val p = Path().apply {
-            moveTo(cx + (cos(rad) * step * from).toFloat(), cy + (sin(rad) * step * from).toFloat())
-            lineTo(cx + (cos(rad) * step * to).toFloat(), cy + (sin(rad) * step * to).toFloat())
+        val x = cx + (cos(rad) * step * value).toFloat()
+        val y = cy + (sin(rad) * step * value).toFloat()
+        val path = Path().apply {
+            moveTo(x, y)
+            lineTo(x + 1f, y + 1f)
         }
-        return GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(p, 0, ms)).build()
+        return GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
+            .build()
     }
 
     private fun runChain(list: List<GestureDescription>, i: Int) {
@@ -96,7 +84,7 @@ class NothingAutoService : AccessibilityService() {
         }
         dispatchGesture(list[i], object : GestureResultCallback() {
             override fun onCompleted(g: GestureDescription?) {
-                h.postDelayed({ runChain(list, i + 1) }, 40)
+                h.postDelayed({ runChain(list, i + 1) }, 70)
             }
         }, null)
     }
