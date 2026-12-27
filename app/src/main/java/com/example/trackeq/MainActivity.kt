@@ -218,7 +218,8 @@ class MainActivity : Activity() {
                             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                             return@setPositiveButton
                         }
-                        activePresetName = p.name; renderCards(q); NothingAutoService.pendingPreset = p
+                        activePresetName = p.name; renderCards(q); NothingAutoService.pendingPreset = p; NothingAutoService.scheduleFallbackRun()
+                        
                         packageManager.getLaunchIntentForPackage("com.nothing.smartcenter")?.let { startActivity(it) }
                     }
                     .setNegativeButton("Отмена", null).show()
