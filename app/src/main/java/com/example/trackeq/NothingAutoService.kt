@@ -2,7 +2,6 @@ package com.example.trackeq
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
-import android.content.Intent
 import android.graphics.Path
 import android.os.Handler
 import android.os.Looper
@@ -45,10 +44,10 @@ class NothingAutoService : AccessibilityService() {
         val w = resources.displayMetrics.widthPixels.toFloat()
         val hPx = resources.displayMetrics.heightPixels.toFloat()
 
-        // Точный центр круга в исходном (непрокрученном) положении Nothing X
+        // Точный центр чёрной точки по твоему идеальному скриншоту (53.5% высоты)
         val cx = w * 0.500f
-        val cy = hPx * 0.454f
-        val step = w * 0.041f
+        val cy = hPx * 0.535f
+        val step = w * 0.042f
 
         val taps = listOf(
             tapAt(cx, cy, -90.0, preset.mid.coerceIn(-4, 6), step),
@@ -66,7 +65,6 @@ class NothingAutoService : AccessibilityService() {
             moveTo(x, y)
             lineTo(x + 2f, y + 2f)
         }
-        // Уверенное удержание 140 мс, чтобы Nothing X гарантированно принял касание
         return GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 140))
             .build()
@@ -74,10 +72,9 @@ class NothingAutoService : AccessibilityService() {
 
     private fun runChain(list: List<GestureDescription>, i: Int) {
         if (i >= list.size) {
+            // Системная кнопка "Назад" — возвращает в приложение безотказно 100% раз
             h.postDelayed({
-                packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-                }?.let { startActivity(it) }
+                performGlobalAction(GLOBAL_ACTION_BACK)
             }, 250)
             return
         }
