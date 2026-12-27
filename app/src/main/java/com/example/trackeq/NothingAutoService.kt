@@ -45,38 +45,41 @@ class NothingAutoService : AccessibilityService() {
         val w = resources.displayMetrics.widthPixels.toFloat()
         val hPx = resources.displayMetrics.heightPixels.toFloat()
 
-        // Точный центр чёрной точки на этом экране (51.2% высоты)
-        val cx = w * 0.500f
-        val cy = hPx * 0.512f
+        // 1. Сначала свайпаем страницу вверх (пальцем сверху вниз), чтобы сбросить любой случайный скролл!
+        val scrollReset = swipeScrollTop(w * 0.5f, hPx * 0.25f, hPx * 0.75f)
 
-        // Точный шаг одного деления
+        // 2. Когда страница гарантированно в самом верху, центр круга всегда ровно на 45.4% высоты!
+        val cx = w * 0.500f
+        val cy = hPx * 0.454f
         val step = w * 0.039f
 
-        // 3 коротких тапа прямо в нужные точки на осях
-        val taps = listOf(
+        val actions = listOf(
+            scrollReset,
             tapAt(cx, cy, -90.0, preset.mid.coerceIn(-4, 6), step),
             tapAt(cx, cy, 150.0, preset.bass.coerceIn(-4, 6), step),
             tapAt(cx, cy, 30.0, preset.treble.coerceIn(-4, 6), step)
         )
-        runChain(taps, 0)
+        runChain(actions, 0)
     }
 
-    private fun tapAt(
-        cx: Float,
-        cy: Float,
-        deg: Double,
-        value: Int,
-        step: Float
-    ): GestureDescription {
+    private fun swipeScrollTop(x: Float, yStart: Float, yEnd: Float): GestureDescription {
+        val path = Path().apply {
+            moveTo(x, yStart)
+            lineTo(x, yEnd)
+        }
+        return GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 120))
+            .build()
+    }
+
+    private fun tapAt(cx: Float, cy: Float, deg: Double, value: Int, step: Float): GestureDescription {
         val rad = Math.toRadians(deg)
         val x = cx + (cos(rad) * step * value).toFloat()
         val y = cy + (sin(rad) * step * value).toFloat()
-
         val path = Path().apply {
             moveTo(x, y)
             lineTo(x + 1f, y + 1f)
         }
-
         return GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 60))
             .build()
@@ -86,26 +89,20 @@ class NothingAutoService : AccessibilityService() {
         if (i >= list.size) {
             h.postDelayed({
                 packageManager.getLaunchIntentForPackage(packageName)?.apply {
-                    addFlags(
-                        Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
-                    )
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 }?.let { startActivity(it) }
             }, 150)
             return
         }
-
         dispatchGesture(list[i], object : GestureResultCallback() {
             override fun onCompleted(g: GestureDescription?) {
-                h.postDelayed({ runChain(list, i + 1) }, 70)
+                // После свайпа скролла ждём 200 мс, пока экран остановится
+                val pause = if (i == 0) 200L else 70L
+                h.postDelayed({ runChain(list, i + 1) }, pause)
             }
         }, null)
     }
 
     override fun onInterrupt() {}
-
-    override fun onDestroy() {
-        instance = null
-        super.onDestroy()
-    }
+    override fun onDestroy() { instance = null; super.onDestroy() }
 }
