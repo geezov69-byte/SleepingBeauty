@@ -4,10 +4,13 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import kotlin.math.cos
+import kotlin.math.min
 import kotlin.math.sin
 
 class NothingAutoService : AccessibilityService() {
@@ -27,74 +30,106 @@ class NothingAutoService : AccessibilityService() {
         if (event?.packageName?.toString() == "com.nothing.smartcenter") {
             pendingPreset = null
             Handler(Looper.getMainLooper()).postDelayed({
-                applyTriangleGestures(preset)
-            }, 650)
+                detectAndApply(preset)
+            }, 450)
         }
     }
 
-    private fun applyTriangleGestures(preset: NothingPreset) {
-        val w = resources.displayMetrics.widthPixels.toFloat()
-        val h = resources.displayMetrics.heightPixels.toFloat()
+    private fun detectAndApply(preset: NothingPreset) {
+        val root = rootInActiveWindow
+        val winRect = Rect()
+        root?.getBoundsInScreen(winRect)
 
-        val cx = w * 0.500f
-        val cy = h * 0.488f
-        val stepPx = w * 0.044f
+        // Если окно не определилось, берём весь экран
+        if (winRect.width() <= 0 || winRect.height() <= 0) {
+            winRect.set(0, 0, resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        }
+
+        // Ищем сам квадратный виджет круга эквалайзера внутри окна Nothing X
+        val circleRect = findEqCircleBounds(root)
+
+        val cx: Float
+        val cy: Float
+        val stepPx: Float
+
+        if (circleRect != null && circleRect.width() > 150) {
+            cx = circleRect.exactCenterX()
+            cy = circleRect.exactCenterY()
+            // Радиус рабочей зоны от центра до деления +6 составляет ~31% ширины круга
+            stepPx = (circleRect.width() * 0.31f) / 6f
+        } else {
+            // Запасной расчёт пропорционально текущему окну (работает и в мини-окне, и в полном)
+            cx = winRect.left + winRect.width() * 0.500f
+            cy = winRect.top + winRect.height() * 0.495f
+            stepPx = min(winRect.width(), winRect.height()) * 0.043f
+        }
 
         val gestures = listOf(
-            createResetSwipe(cx, cy, -90.0, stepPx),
-            createResetSwipe(cx, cy, 150.0, stepPx),
-            createResetSwipe(cx, cy, 30.0, stepPx),
-            createSetSwipe(cx, cy, -90.0, preset.mid, stepPx),
-            createSetSwipe(cx, cy, 150.0, preset.bass, stepPx),
-            createSetSwipe(cx, cy, 30.0, preset.treble, stepPx)
+            // Быстро стягиваем точки с края каждой оси в центр (захватывает с любого деления)
+            buildSwipe(cx, cy, -90.0, 6f, 0f, stepPx, 110),
+            buildSwipe(cx, cy, 150.0, 6f, 0f, stepPx, 110),
+            buildSwipe(cx, cy, 30.0, 6f, 0f, stepPx, 110),
+            // Сразу выставляем из центра на твои значения
+            buildSwipe(cx, cy, -90.0, 0f, preset.mid.coerceIn(-4, 6).toFloat(), stepPx, 120),
+            buildSwipe(cx, cy, 150.0, 0f, preset.bass.coerceIn(-4, 6).toFloat(), stepPx, 120),
+            buildSwipe(cx, cy, 30.0, 0f, preset.treble.coerceIn(-4, 6).toFloat(), stepPx, 120)
         )
 
-        performChain(gestures, 0)
+        runFastChain(gestures, 0)
     }
 
-    private fun createResetSwipe(cx: Float, cy: Float, angleDeg: Double, stepPx: Float): GestureDescription {
+    private fun findEqCircleBounds(node: AccessibilityNodeInfo?): Rect? {
+        if (node == null) return null
+        val rect = Rect()
+        node.getBoundsInScreen(rect)
+        val w = rect.width()
+        val h = rect.height()
+        // Круг эквалайзера в Nothing X — это почти квадратный элемент шириной от 45% до 85% ширины окна
+        val screenW = resources.displayMetrics.widthPixels
+        if (w in (screenW * 0.30).toInt()..(screenW * 0.85).toInt() && kotlin.math.abs(w - h) < 40) {
+            return rect
+        }
+        for (i in 0 until node.childCount) {
+            val found = findEqCircleBounds(node.getChild(i))
+            if (found != null) return found
+        }
+        return null
+    }
+
+    private fun buildSwipe(
+        cx: Float, cy: Float, angleDeg: Double,
+        fromStep: Float, toStep: Float, stepPx: Float, durationMs: Long
+    ): GestureDescription {
         val rad = Math.toRadians(angleDeg)
-        val startX = cx + (cos(rad) * stepPx * 6.2f).toFloat()
-        val startY = cy + (sin(rad) * stepPx * 6.2f).toFloat()
+        val x1 = cx + (cos(rad) * stepPx * fromStep).toFloat()
+        val y1 = cy + (sin(rad) * stepPx * fromStep).toFloat()
+        val x2 = cx + (cos(rad) * stepPx * toStep).toFloat()
+        val y2 = cy + (sin(rad) * stepPx * toStep).toFloat()
+
         val path = Path().apply {
-            moveTo(startX, startY)
-            lineTo(cx, cy)
+            moveTo(x1, y1)
+            lineTo(x2, y2)
         }
         return GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 180))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
             .build()
     }
 
-    private fun createSetSwipe(cx: Float, cy: Float, angleDeg: Double, value: Int, stepPx: Float): GestureDescription {
-        val rad = Math.toRadians(angleDeg)
-        val targetDist = stepPx * value.coerceIn(-4, 6)
-        val endX = cx + (cos(rad) * targetDist).toFloat()
-        val endY = cy + (sin(rad) * targetDist).toFloat()
-        val path = Path().apply {
-            moveTo(cx, cy)
-            lineTo(endX, endY)
-        }
-        return GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 160))
-            .build()
-    }
-
-    private fun performChain(gestures: List<GestureDescription>, index: Int) {
+    private fun runFastChain(gestures: List<GestureDescription>, index: Int) {
         if (index >= gestures.size) {
-            // Автоматически возвращаем тебя обратно в Sleeping Beauty syndrome
             Handler(Looper.getMainLooper()).postDelayed({
                 val backIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
                 }
                 if (backIntent != null) startActivity(backIntent)
-            }, 300)
+            }, 150)
             return
         }
         dispatchGesture(gestures[index], object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 Handler(Looper.getMainLooper()).postDelayed({
-                    performChain(gestures, index + 1)
-                }, 90)
+                    runFastChain(gestures, index + 1)
+                }, 35)
             }
         }, null)
     }
