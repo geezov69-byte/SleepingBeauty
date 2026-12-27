@@ -22,7 +22,7 @@ class NothingAutoService : AccessibilityService() {
                 val p = pendingPreset ?: return@postDelayed
                 pendingPreset = null
                 instance?.detectAndApply(p)
-            }, 700)
+            }, 750)
         }
     }
 
@@ -36,7 +36,7 @@ class NothingAutoService : AccessibilityService() {
         if (event?.packageName?.toString() == "com.nothing.smartcenter") {
             pendingPreset = null
             h.removeCallbacksAndMessages(null)
-            h.postDelayed({ detectAndApply(p) }, 550)
+            h.postDelayed({ detectAndApply(p) }, 600)
         }
     }
 
@@ -44,43 +44,63 @@ class NothingAutoService : AccessibilityService() {
         val w = resources.displayMetrics.widthPixels.toFloat()
         val hPx = resources.displayMetrics.heightPixels.toFloat()
 
-        // Точный центр чёрной точки по твоему идеальному скриншоту (53.5% высоты)
+        // Точный центр и шаг делений по твоему верхнему скриншоту OnePlus 9R
         val cx = w * 0.500f
         val cy = hPx * 0.535f
-        val step = w * 0.042f
+        val step = w * 0.046f
 
-        val taps = listOf(
-            tapAt(cx, cy, -90.0, preset.mid.coerceIn(-4, 6), step),
-            tapAt(cx, cy, 150.0, preset.bass.coerceIn(-4, 6), step),
-            tapAt(cx, cy, 30.0, preset.treble.coerceIn(-4, 6), step)
-        )
-        runChain(taps, 0)
+        val gestures = mutableListOf<GestureDescription>()
+        // Для каждой оси делаем 3 коротких перетягивания (сверху, из центра и снизу в целевую точку),
+        // чтобы гарантированно зацепить белый кружочек, где бы он ни стоял
+        gestures.addAll(sweepAxis(cx, cy, -90.0, preset.mid.coerceIn(-4, 6).toFloat(), step))
+        gestures.addAll(sweepAxis(cx, cy, 150.0, preset.bass.coerceIn(-4, 6).toFloat(), step))
+        gestures.addAll(sweepAxis(cx, cy, 30.0, preset.treble.coerceIn(-4, 6).toFloat(), step))
+
+        runChain(gestures, 0)
     }
 
-    private fun tapAt(cx: Float, cy: Float, deg: Double, value: Int, step: Float): GestureDescription {
+    private fun sweepAxis(
+        cx: Float, cy: Float, deg: Double, target: Float, step: Float
+    ): List<GestureDescription> {
+        val starts = listOf(4.5f, 1.0f, -2.5f)
+        return starts.map { startStep ->
+            drag(cx, cy, deg, startStep, target, step, 130)
+        }
+    }
+
+    private fun drag(
+        cx: Float, cy: Float, deg: Double,
+        fromStep: Float, toStep: Float, step: Float, ms: Long
+    ): GestureDescription {
         val rad = Math.toRadians(deg)
-        val x = cx + (cos(rad) * step * value).toFloat()
-        val y = cy + (sin(rad) * step * value).toFloat()
+        val x1 = cx + (cos(rad) * step * fromStep).toFloat()
+        val y1 = cy + (sin(rad) * step * fromStep).toFloat()
+        val x2 = cx + (cos(rad) * step * toStep).toFloat()
+        val y2 = cy + (sin(rad) * step * toStep).toFloat()
         val path = Path().apply {
-            moveTo(x, y)
-            lineTo(x + 2f, y + 2f)
+            moveTo(x1, y1)
+            lineTo(x2, y2)
         }
         return GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 140))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, ms))
             .build()
     }
 
     private fun runChain(list: List<GestureDescription>, i: Int) {
         if (i >= list.size) {
-            // Системная кнопка "Назад" — возвращает в приложение безотказно 100% раз
+            // Двойной вызов "Недавние" — переключает обратно в Sleeping Beauty syndrome,
+            // оставляя Nothing X открытым прямо на экране эквалайзера
             h.postDelayed({
-                performGlobalAction(GLOBAL_ACTION_BACK)
-            }, 250)
+                performGlobalAction(GLOBAL_ACTION_RECENTS)
+                h.postDelayed({
+                    performGlobalAction(GLOBAL_ACTION_RECENTS)
+                }, 260)
+            }, 200)
             return
         }
         dispatchGesture(list[i], object : GestureResultCallback() {
             override fun onCompleted(g: GestureDescription?) {
-                h.postDelayed({ runChain(list, i + 1) }, 110)
+                h.postDelayed({ runChain(list, i + 1) }, 35)
             }
         }, null)
     }
